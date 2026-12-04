@@ -36,7 +36,6 @@
 14. [Project Structure](#project-structure)
 15. [Validation & Limitations](#validation--limitations)
 16. [Roadmap](#roadmap)
-17. [Author](#author)
 
 ---
 
