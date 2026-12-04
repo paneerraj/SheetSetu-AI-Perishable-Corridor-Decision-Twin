@@ -11,7 +11,6 @@ import plotly.graph_objects as go
 import pydeck as pdk
 import requests
 import streamlit as st
-import streamlit.components.v1 as components
 from PIL import Image, ImageDraw
 
 try:
@@ -354,16 +353,18 @@ SIMULATED_FPO_LOTS = pd.DataFrame([
 ])
 
 # ---------------------------------------------------------
-# 5. SESSION STATE (BAYESIAN LEARNING + SCENARIO PRESETS)
+# 5. SESSION STATE & CALLBACKS (RUN BEFORE WIDGET CREATION)
 # ---------------------------------------------------------
-if st.session_state.get("schema_v") != "v5":
-    st.session_state["schema_v"] = "v5"
+if st.session_state.get("schema_v") != "v6":
+    st.session_state["schema_v"] = "v6"
     st.session_state["q10_prior_mean"] = 2.04
     st.session_state["q10_prior_prec"] = 18.0
     st.session_state["demo_running"] = False
     st.session_state["demo_completed"] = False
+    st.session_state["demo_step"] = 0.0
     st.session_state["dispatch_hr"] = 12
     st.session_state["delay_hrs"] = 0.0
+    st.session_state["tm_hour"] = 7.0
     st.session_state["validation_history"] = [
         {"Load ID": "KGI-01", "Source": "Simulated", "Pred RSL": 34.0, "Actual Grade": "Grade B", "Q10": 2.15, "Error (%)": 14.4, "Regret (₹)": 3100, "Saved kg": 310},
         {"Load ID": "KGI-02", "Source": "Simulated", "Pred RSL": 31.0, "Actual Grade": "Grade B", "Q10": 2.10, "Error (%)": 12.8, "Regret (₹)": 2400, "Saved kg": 340},
@@ -371,6 +372,27 @@ if st.session_state.get("schema_v") != "v5":
         {"Load ID": "HSR-04", "Source": "Simulated", "Pred RSL": 51.2, "Actual Grade": "Grade A", "Q10": 2.01, "Error (%)": 9.8, "Regret (₹)": 450, "Saved kg": 420},
         {"Load ID": "SHL-05", "Source": "Simulated", "Pred RSL": 22.5, "Actual Grade": "Grade C", "Q10": 2.08, "Error (%)": 8.9, "Regret (₹)": 0, "Saved kg": 380},
     ]
+
+# Sync tm_hour BEFORE widgets are instantiated when demo mode is active
+if st.session_state.get("demo_running"):
+    st.session_state["tm_hour"] = float(st.session_state.get("demo_step", 0.0))
+
+
+def set_scenario(disp_h: int, delay_h: float):
+    st.session_state["dispatch_hr"] = disp_h
+    st.session_state["delay_hrs"] = delay_h
+    st.session_state["demo_running"] = False
+
+
+def start_demo_cb():
+    st.session_state["demo_running"] = True
+    st.session_state["demo_completed"] = False
+    st.session_state["demo_step"] = 0.0
+    st.session_state["tm_hour"] = 0.0
+
+
+def stop_demo_cb():
+    st.session_state["demo_running"] = False
 
 
 def bayesian_update_q10(
@@ -674,7 +696,10 @@ with st.sidebar:
     wait_hrs = st.slider("Uncooled Aggregation + Wait (hrs)", 1.0, 10.0, 5.5, 0.5)
     dispatch_hr = st.slider("Planned Dispatch Hour (IST)", 4, 18, key="dispatch_hr")
     traffic_delay_hrs = st.slider("Simulate NH-44 Delay (+hrs)", 0.0, 6.0, step=0.5, key="delay_hrs")
-    public_app_url = st.text_input("Live QR Base URL", value="https://sheetsetu-ai.streamlit.app")
+    public_app_url = st.text_input(
+        "Live QR Base URL",
+        value="https://sheetsetu-ai-perishable-corridor-decision-twin.streamlit.app",
+    )
 
 lang_cfg = ADVISORY_TEXT[selected_lang]
 
@@ -880,31 +905,16 @@ st.markdown(
 
 s1, s2, s3, s4 = st.columns([1, 1, 1, 1.15])
 with s1:
-    if st.button("☀️ Noon Heat (12:00 PM)", use_container_width=True):
-        st.session_state["dispatch_hr"] = 12
-        st.session_state["delay_hrs"] = 0.0
-        st.rerun()
+    st.button("☀️ Noon Heat (12:00 PM)", on_click=set_scenario, args=(12, 0.0), width="stretch")
 with s2:
-    if st.button("🌅 Cool Window (04:30 AM)", use_container_width=True):
-        st.session_state["dispatch_hr"] = 4
-        st.session_state["delay_hrs"] = 0.0
-        st.rerun()
+    st.button("🌅 Cool Window (04:30 AM)", on_click=set_scenario, args=(4, 0.0), width="stretch")
 with s3:
-    if st.button("🚧 NH-44 Delay (+3.5h)", use_container_width=True):
-        st.session_state["dispatch_hr"] = 12
-        st.session_state["delay_hrs"] = 3.5
-        st.rerun()
+    st.button("🚧 NH-44 Delay (+3.5h)", on_click=set_scenario, args=(12, 3.5), width="stretch")
 with s4:
     if not st.session_state["demo_running"]:
-        if st.button("▶ Run 60-second demo", type="primary", use_container_width=True):
-            st.session_state["demo_running"] = True
-            st.session_state["demo_completed"] = False
-            st.session_state["tm_hour"] = 0.0
-            st.rerun()
+        st.button("▶ Run 60-second demo", type="primary", on_click=start_demo_cb, width="stretch")
     else:
-        if st.button("⏹ Stop Demo", use_container_width=True):
-            st.session_state["demo_running"] = False
-            st.rerun()
+        st.button("⏹ Stop Demo", on_click=stop_demo_cb, width="stretch")
 
 if traffic_delay_hrs > 0:
     st.warning(
@@ -915,9 +925,6 @@ if traffic_delay_hrs > 0:
 # ---------------------------------------------------------
 # 12. FULL-WIDTH 4-CARD KPI STRIP
 # ---------------------------------------------------------
-if "tm_hour" not in st.session_state:
-    st.session_state["tm_hour"] = round(drive_hrs + wait_hrs, 1)
-
 if st.session_state["demo_running"]:
     cur_h = float(st.session_state["tm_hour"])
     st.progress(min(1.0, cur_h / 14.0), text=f"Judge Demo Active — Time Machine: +{cur_h:.0f} h / +14 h")
@@ -936,7 +943,7 @@ k4.metric("Shrink Prevented", shrink_kpi_val, shrink_kpi_delta)
 cockpit_left, cockpit_mid, cockpit_qr = st.columns([0.95, 1.45, 0.72], gap="medium")
 
 with cockpit_left:
-    st.image(active_frame, caption=f"{image_badge_label} • Base RSL: {base_rsl}h at 20°C", use_container_width=True)
+    st.image(active_frame, caption=f"{image_badge_label} • Base RSL: {base_rsl}h at 20°C", width="stretch")
     st.markdown(f"**Grade:** `{ripeness_stage}` &nbsp;|&nbsp; **Defects:** `{defect_level}`")
 
     tm_offset_hrs = st.slider(
@@ -1006,12 +1013,11 @@ with cockpit_mid:
     act_col1, act_col2 = st.columns([1.15, 1])
     with act_col1:
         safe_voice = spoken_advisory.replace('"', '\\"').replace("'", "\\'")
-        components.html(
-            f"""
-<div style="display:flex; align-items:center; gap:10px; font-family:sans-serif;">
+        voice_html = f"""
+<!DOCTYPE html>
+<html><body style="margin:0; padding:0; background:transparent; font-family:sans-serif; display:flex; align-items:center; gap:10px;">
 <button onclick="playAdvisory()" style="background:#1e293b; color:#f8fafc; border:1px solid #475569; padding:8px 15px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px;">🔊 {lang_cfg['voice_btn']}</button>
 <span id="audio-lbl" style="color:#94a3b8; font-size:12px;">Ready</span>
-</div>
 <script>
 function playAdvisory() {{
     const u = new SpeechSynthesisUtterance("{safe_voice}");
@@ -1023,9 +1029,9 @@ function playAdvisory() {{
     window.speechSynthesis.speak(u);
 }}
 </script>
-""",
-            height=42,
-        )
+</body></html>
+"""
+        st.iframe(f"data:text/html;charset=utf-8,{quote(voice_html)}", height=44)
     with act_col2:
         card_bytes = build_verdict_card_png(
             lot_id=lot_id_now,
@@ -1040,7 +1046,7 @@ function playAdvisory() {{
             data=card_bytes,
             file_name=f"SheetSetu_Verdict_{lot_id_now}.png",
             mime="image/png",
-            use_container_width=True,
+            width="stretch",
         )
 
 with cockpit_qr:
@@ -1063,7 +1069,7 @@ with cockpit_qr:
         unsafe_allow_html=True,
     )
     if qr_bytes:
-        st.image(qr_bytes, use_container_width=True)
+        st.image(qr_bytes, width="stretch")
     st.caption("Point phone camera to open live Buyer Passport.")
 
 if st.session_state.get("demo_completed"):
@@ -1189,7 +1195,7 @@ with tab_twin:
             plot_bgcolor="rgba(0,0,0,0)",
             font=dict(color="#e2e8f0"),
         )
-        st.plotly_chart(fig_opt, use_container_width=True)
+        st.plotly_chart(fig_opt, width="stretch")
         st.caption("Modelled estimate. 15-load shadow pilot will validate.")
 
 with tab_curve:
@@ -1251,7 +1257,7 @@ with tab_curve:
             plot_bgcolor="rgba(0,0,0,0)",
             font=dict(color="#e2e8f0"),
         )
-        st.plotly_chart(fig_wv, use_container_width=True)
+        st.plotly_chart(fig_wv, width="stretch")
         st.caption(
             f"**Unified Alignment:** Dispatching at **{peak_hr:02d}:30 AM** (+{wait_from_selected}h from {dispatch_hr:02d}:00) "
             f"hits the peak shelf-life-adjusted price of **₹{peak_price}/kg** (modelled estimate; 15-load pilot pending)."
@@ -1294,7 +1300,7 @@ with tab_curve:
             plot_bgcolor="rgba(0,0,0,0)",
             font=dict(color="#e2e8f0"),
         )
-        st.plotly_chart(fig_hm, use_container_width=True)
+        st.plotly_chart(fig_hm, width="stretch")
         st.info(
             f"**Geometry Physics Estimate:** Top sun-exposed crates reach **{np.max(stack_temps):.1f}°C** vs. **{np.min(stack_temps):.1f}°C** in core shade. "
             f"Repack top 8 crates into Tier 1–2 center rows to preserve **+5.8 hrs RSL**."
@@ -1363,7 +1369,7 @@ with tab_pool:
                 "Log Arrival Grade (Updates Q10 & Regret)",
                 ["Grade A (48h+ RSL — Firm)", "Grade B (24-48h RSL — Moderate)", "Grade C (<24h RSL — Soft)"],
             )
-            submitted = st.form_submit_button("Log Delivery & Update Q10", use_container_width=True)
+            submitted = st.form_submit_button("Log Delivery & Update Q10", width="stretch")
             if submitted:
                 obs_q10 = 1.92 if "Grade A" in fb_grade else (2.08 if "Grade B" in fb_grade else 2.26)
                 next_id = f"KGI-0{len(hist_df) + 1}"
@@ -1414,9 +1420,10 @@ with tab_pool:
 # 15. AUTO-ADVANCE ENGINE FOR 60-SECOND JUDGE DEMO
 # ---------------------------------------------------------
 if st.session_state["demo_running"]:
-    if float(st.session_state["tm_hour"]) < 14.0:
+    cur_step = float(st.session_state.get("demo_step", 0.0))
+    if cur_step < 14.0:
         time.sleep(0.55)
-        st.session_state["tm_hour"] = round(float(st.session_state["tm_hour"]) + 1.0, 1)
+        st.session_state["demo_step"] = round(cur_step + 1.0, 1)
         st.rerun()
     else:
         st.session_state["demo_running"] = False
