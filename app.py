@@ -19,12 +19,6 @@ try:
 except ImportError:
     CV2_AVAILABLE = False
 
-try:
-    import qrcode
-    QR_AVAILABLE = True
-except ImportError:
-    QR_AVAILABLE = False
-
 # ---------------------------------------------------------
 # 1. PAGE CONFIG & EXECUTIVE CONTROL-TOWER THEME
 # ---------------------------------------------------------
@@ -143,19 +137,6 @@ div[data-testid="stMetricValue"] {
     line-height: 1.45;
     margin-bottom: 10px;
 }
-.qr-card {
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(52, 211, 153, 0.35);
-    border-radius: 14px;
-    padding: 12px 14px;
-    text-align: center;
-}
-.qr-title {
-    font-size: 0.88rem;
-    font-weight: 800;
-    color: #34d399;
-    margin-bottom: 4px;
-}
 .badge-live {
     background: #065f46; color: #a7f3d0; padding: 2px 9px;
     border-radius: 999px; font-size: 0.72rem; font-weight: 700; vertical-align: middle;
@@ -232,48 +213,13 @@ div[data-testid="stMetricValue"] {
     color: #06281e !important;
     font-weight: 800 !important;
 }
-.passport-banner {
-    background: linear-gradient(135deg, #065f46 0%, #047857 100%);
-    border: 2px solid #34d399;
-    border-radius: 12px;
-    padding: 16px 20px;
-    color: #ffffff;
-    margin-bottom: 14px;
-}
 </style>
 """,
     unsafe_allow_html=True,
 )
 
 # ---------------------------------------------------------
-# 2. QR SCANNER LANDING VERIFICATION
-# ---------------------------------------------------------
-def _get_qp(qp_obj, key: str, default: str = "") -> str:
-    val = qp_obj.get(key, default)
-    if isinstance(val, list):
-        return str(val[0]) if val else default
-    return str(val) if val is not None else default
-
-
-qp = st.query_params
-if "lot" in qp:
-    st.markdown(
-        f"""
-<div class="passport-banner">
-<div style="font-size:1.12rem; font-weight:800; margin-bottom:4px;">✅ VERIFIED DIGITAL LOT PASSPORT — {_get_qp(qp, 'lot', 'KGI-001')}</div>
-<div style="font-size:0.95rem;">
-<b>Grade:</b> {_get_qp(qp, 'grade', 'Light Red').replace('_', ' ')} &nbsp;|&nbsp;
-<b>Guaranteed Arrival RSL:</b> {_get_qp(qp, 'rsl', '48.0h')} &nbsp;|&nbsp;
-<b>Cleared Action:</b> {_get_qp(qp, 'action', 'GO').replace('_', ' ')} &nbsp;|&nbsp;
-<b>Corridor Q10:</b> {_get_qp(qp, 'q10', '2.04')}
-</div>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-
-# ---------------------------------------------------------
-# 3. LANGUAGE DICTIONARY (ENGLISH DEFAULT)
+# 2. LANGUAGE DICTIONARY (ENGLISH DEFAULT)
 # ---------------------------------------------------------
 ADVISORY_TEXT = {
     "English": {
@@ -303,7 +249,7 @@ ADVISORY_TEXT = {
 }
 
 # ---------------------------------------------------------
-# 4. CORRIDOR INFRASTRUCTURE & SIMULATED FPO POOL
+# 3. CORRIDOR INFRASTRUCTURE & SIMULATED FPO POOL
 # ---------------------------------------------------------
 CORRIDOR_HUBS = pd.DataFrame([
     {
@@ -353,10 +299,10 @@ SIMULATED_FPO_LOTS = pd.DataFrame([
 ])
 
 # ---------------------------------------------------------
-# 5. SESSION STATE & CALLBACKS (RUN BEFORE WIDGET CREATION)
+# 4. SESSION STATE & CALLBACKS (RUN BEFORE WIDGET CREATION)
 # ---------------------------------------------------------
-if st.session_state.get("schema_v") != "v6":
-    st.session_state["schema_v"] = "v6"
+if st.session_state.get("schema_v") != "v7":
+    st.session_state["schema_v"] = "v7"
     st.session_state["q10_prior_mean"] = 2.04
     st.session_state["q10_prior_prec"] = 18.0
     st.session_state["demo_running"] = False
@@ -373,7 +319,6 @@ if st.session_state.get("schema_v") != "v6":
         {"Load ID": "SHL-05", "Source": "Simulated", "Pred RSL": 22.5, "Actual Grade": "Grade C", "Q10": 2.08, "Error (%)": 8.9, "Regret (₹)": 0, "Saved kg": 380},
     ]
 
-# Sync tm_hour BEFORE widgets are instantiated when demo mode is active
 if st.session_state.get("demo_running"):
     st.session_state["tm_hour"] = float(st.session_state.get("demo_step", 0.0))
 
@@ -428,7 +373,7 @@ def bayesian_update_q10(
 
 
 # ---------------------------------------------------------
-# 6. AUTO-IMAGE LOADER, TELEMETRY & VISION ENGINE
+# 5. AUTO-IMAGE LOADER, TELEMETRY & VISION ENGINE
 # ---------------------------------------------------------
 def find_local_tomato_file():
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -622,7 +567,7 @@ def grade_tomato_gemini_cached(img_bytes: bytes, api_key: str):
 
 
 # ---------------------------------------------------------
-# 7. PHYSICS, SHRINK, QR & VERDICT CARD GENERATOR
+# 6. PHYSICS, SHRINK & VERDICT CARD GENERATOR
 # ---------------------------------------------------------
 def compute_rsl(base_rsl: float, temp_c: float, hours: float, q10: float) -> tuple[float, float]:
     mult = q10 ** ((temp_c - 20.0) / 10.0)
@@ -647,18 +592,6 @@ def tomato_visual_color(rsl: float) -> tuple[str, str]:
     if rsl >= 28:
         return "#c2410c", "Soft Orange-Red (Grade B — Precool Recommended)"
     return "#78350f", "Overripe Brownish-Red (Salvage Processing Only)"
-
-
-def build_qr_image(url: str):
-    if not QR_AVAILABLE:
-        return None
-    qr = qrcode.QRCode(box_size=6, border=2)
-    qr.add_data(url)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="#0f172a", back_color="#ffffff")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
 
 
 def build_verdict_card_png(
@@ -686,7 +619,7 @@ def build_verdict_card_png(
 
 
 # ---------------------------------------------------------
-# 8. COLLAPSIBLE SIDEBAR (ADVANCED PARAMETERS ONLY)
+# 7. COLLAPSIBLE SIDEBAR (ADVANCED PARAMETERS ONLY)
 # ---------------------------------------------------------
 with st.sidebar:
     st.header("Corridor Parameters")
@@ -696,15 +629,11 @@ with st.sidebar:
     wait_hrs = st.slider("Uncooled Aggregation + Wait (hrs)", 1.0, 10.0, 5.5, 0.5)
     dispatch_hr = st.slider("Planned Dispatch Hour (IST)", 4, 18, key="dispatch_hr")
     traffic_delay_hrs = st.slider("Simulate NH-44 Delay (+hrs)", 0.0, 6.0, step=0.5, key="delay_hrs")
-    public_app_url = st.text_input(
-        "Live QR Base URL",
-        value="https://sheetsetu-ai-perishable-corridor-decision-twin.streamlit.app",
-    )
 
 lang_cfg = ADVISORY_TEXT[selected_lang]
 
 # ---------------------------------------------------------
-# 9. AUTOMATIC IMAGE & VISION PIPELINE
+# 8. AUTOMATIC IMAGE & VISION PIPELINE
 # ---------------------------------------------------------
 weather_df, weather_live = fetch_live_weather()
 dist_km, base_drive_hrs, route_coords, osrm_live = fetch_osrm_route(78.2137, 12.5186, 77.5770, 12.9634)
@@ -762,7 +691,7 @@ cool_temp = temp_at_hour(4, 21.0)
 noon_temp = temp_at_hour(12, 33.5)
 
 # ---------------------------------------------------------
-# 10. UNIFIED OPTIMIZER CALCULATIONS
+# 9. UNIFIED OPTIMIZER CALCULATIONS
 # ---------------------------------------------------------
 total_exp = drive_hrs + wait_hrs
 
@@ -872,7 +801,7 @@ curr_err = hist_df["Error (%)"].iloc[-1]
 lot_id_now = f"KGI-{datetime.now().strftime('%H%M')}"
 
 # ---------------------------------------------------------
-# 11. TOP HERO BAR, PROOF STRIP & 1-CLICK SCENARIO PILLS
+# 10. TOP HERO BAR, PROOF STRIP & 1-CLICK SCENARIO PILLS
 # ---------------------------------------------------------
 st.markdown(
     f"""
@@ -923,7 +852,7 @@ if traffic_delay_hrs > 0:
     )
 
 # ---------------------------------------------------------
-# 12. FULL-WIDTH 4-CARD KPI STRIP
+# 11. FULL-WIDTH 4-CARD KPI STRIP
 # ---------------------------------------------------------
 if st.session_state["demo_running"]:
     cur_h = float(st.session_state["tm_hour"])
@@ -938,9 +867,9 @@ k3.metric("Corridor Temperature", f"{selected_temp:.1f} °C", f"04:30 AM Cool: {
 k4.metric("Shrink Prevented", shrink_kpi_val, shrink_kpi_delta)
 
 # ---------------------------------------------------------
-# 13. HERO 3-COLUMN COCKPIT (CRATE VISION | VERDICT | SCANNABLE QR)
+# 12. HERO 2-COLUMN COCKPIT (CRATE VISION | VERDICT)
 # ---------------------------------------------------------
-cockpit_left, cockpit_mid, cockpit_qr = st.columns([0.95, 1.45, 0.72], gap="medium")
+cockpit_left, cockpit_mid = st.columns([1.0, 1.65], gap="large")
 
 with cockpit_left:
     st.image(active_frame, caption=f"{image_badge_label} • Base RSL: {base_rsl}h at 20°C", width="stretch")
@@ -1049,29 +978,6 @@ function playAdvisory() {{
             width="stretch",
         )
 
-with cockpit_qr:
-    clean_base_url = public_app_url.rstrip("/")
-    passport_url = (
-        f"{clean_base_url}/?lot={quote(lot_id_now)}"
-        f"&grade={quote(ripeness_stage.replace(' ', '_'))}"
-        f"&rsl={quote(str(best['Arrival RSL (h)']) + 'h')}"
-        f"&action={quote(best['Strategy'].replace(' ', '_'))}"
-        f"&q10={quote(str(learned_q10))}"
-    )
-    qr_bytes = build_qr_image(passport_url)
-    st.markdown(
-        f"""
-<div class="qr-card">
-<div class="qr-title">📱 SCANNABLE LOT PASSPORT</div>
-<div style="font-size:0.78rem; color:#cbd5e1; margin-bottom:6px;">Lot <b>{lot_id_now}</b> • {best['Arrival RSL (h)']}h RSL</div>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-    if qr_bytes:
-        st.image(qr_bytes, width="stretch")
-    st.caption("Point phone camera to open live Buyer Passport.")
-
 if st.session_state.get("demo_completed"):
     st.success(
         f"**60-Second Demo Complete:** Optimal action **{best['Strategy']}** delivers **+₹{best['Gain vs Noon (₹)']:,}** net gain "
@@ -1079,7 +985,7 @@ if st.session_state.get("demo_completed"):
     )
 
 # ---------------------------------------------------------
-# 14. CLEAN 3-TAB DECISION WORKSPACE
+# 13. CLEAN 3-TAB DECISION WORKSPACE
 # ---------------------------------------------------------
 tab_twin, tab_curve, tab_pool = st.tabs([
     "🌐 3D Corridor Twin & Strategy Tabulation",
@@ -1404,7 +1310,7 @@ with tab_pool:
 
     with scan_col:
         st.markdown(
-            '#### 📷 Crate & QR Scanner <span class="badge-live">Live Input</span>',
+            '#### 📷 Live Crate Scanner <span class="badge-live">Live Input</span>',
             unsafe_allow_html=True,
         )
         st.caption("Scan a new crate with webcam or upload a photo/video:")
@@ -1417,7 +1323,7 @@ with tab_pool:
         )
 
 # ---------------------------------------------------------
-# 15. AUTO-ADVANCE ENGINE FOR 60-SECOND JUDGE DEMO
+# 14. AUTO-ADVANCE ENGINE FOR 60-SECOND JUDGE DEMO
 # ---------------------------------------------------------
 if st.session_state["demo_running"]:
     cur_step = float(st.session_state.get("demo_step", 0.0))
